@@ -1,6 +1,7 @@
 #pragma once
 #include <Eigen/Dense>
 #include <optional>
+#include <stdexcept>
 
 #include "core/event_result.hpp"
 #include "core/flight_mode.hpp"
@@ -15,7 +16,8 @@ enum FinishAction {
     LAND,
 };
 
-//@JSON_ENABLE
+// @JSON_MANUAL: 手写 to_json/from_json (见下方), 生成器跳过此 struct;
+// waypoint 支持 [x,y,z] 或 [x,y] (高度缺省 DEFAULT_WAYPOINT_ALT)
 struct SetWaypointEvent : dk::AsyncEvent<EventResult> {
     std::vector<Eigen::Vector3d> waypoint;
     std::optional<Eigen::Vector3d> return_enu;  // RETURN 时由受理阶段解析填充
@@ -27,6 +29,119 @@ struct SetWaypointEvent : dk::AsyncEvent<EventResult> {
     bool skip_lifting = true;
     std::vector<int> dwell_indices;
 };
+
+inline constexpr double DEFAULT_WAYPOINT_ALT = 10.0;
+
+// ⚠️ 本 struct 序列化为手写维护: 增删字段时必须同步更新下方 to_json/from_json!
+// 不依赖生成头注入的 optional/Eigen 序列化器, 全部使用基础类型 get<T>(),
+// 保证任意编译单元/头文件包含顺序下均可正确实例化。
+inline void to_json(nlohmann::json& j, const SetWaypointEvent& t) {
+    j["waypoint"] = nlohmann::json::array();
+    for (const auto& wp : t.waypoint) {
+        j["waypoint"].push_back({wp.x(), wp.y(), wp.z()});
+    }
+    if (t.return_enu) {
+        j["return_enu"] = {t.return_enu->x(), t.return_enu->y(),
+                           t.return_enu->z()};
+    } else {
+        j["return_enu"] = nullptr;
+    }
+    if (t.nodeEventList) {
+        j["nodeEventList"] = *t.nodeEventList;
+    } else {
+        j["nodeEventList"] = nullptr;
+    }
+    if (t.speed) {
+        j["speed"] = *t.speed;
+    } else {
+        j["speed"] = nullptr;
+    }
+    j["do_pland"] = t.do_pland;
+    if (t.finish_action == FinishAction::HOVER) {
+        j["finish_action"] = "HOVER";
+    } else if (t.finish_action == FinishAction::RETURN) {
+        j["finish_action"] = "RETURN";
+    } else {
+        j["finish_action"] = "LAND";
+    }
+    j["local"] = t.local;
+    j["skip_lifting"] = t.skip_lifting;
+    j["dwell_indices"] = t.dwell_indices;
+}
+
+inline void from_json(const nlohmann::json& j, SetWaypointEvent& t) {
+    const char* _current_key = "unknown";
+    try {
+        // 航点: [x,y,z] 原样; [x,y] / [x,y,null] 高度缺省补
+        // DEFAULT_WAYPOINT_ALT
+        _current_key = "waypoint";
+        if (j.contains("waypoint") && !j.at("waypoint").is_null()) {
+            t.waypoint.clear();
+            for (const auto& p : j.at("waypoint")) {
+                if (!p.is_array() || (p.size() != 2 && p.size() != 3)) {
+                    throw std::invalid_argument(
+                        "航点必须是 [x,y,z] 或 [x,y] 数组");
+                }
+                double z = DEFAULT_WAYPOINT_ALT;
+                if (p.size() == 3 && !p.at(2).is_null()) {
+                    z = p.at(2).get<double>();
+                }
+                t.waypoint.emplace_back(p.at(0).get<double>(),
+                                        p.at(1).get<double>(), z);
+            }
+        }
+        _current_key = "return_enu";
+        if (j.contains("return_enu") && !j.at("return_enu").is_null()) {
+            const auto& r = j.at("return_enu");
+            t.return_enu =
+                Eigen::Vector3d{r.at(0).get<double>(), r.at(1).get<double>(),
+                                r.at(2).get<double>()};
+        }
+        _current_key = "nodeEventList";
+        if (j.contains("nodeEventList") && !j.at("nodeEventList").is_null()) {
+            t.nodeEventList =
+                j.at("nodeEventList").get<std::vector<nlohmann::json>>();
+        }
+        _current_key = "speed";
+        if (j.contains("speed") && !j.at("speed").is_null()) {
+            t.speed = j.at("speed").get<double>();
+        }
+        _current_key = "do_pland";
+        if (j.contains("do_pland") && !j.at("do_pland").is_null()) {
+            t.do_pland = j.at("do_pland").get<bool>();
+        }
+        _current_key = "finish_action";
+        if (j.contains("finish_action") && !j.at("finish_action").is_null()) {
+            auto fa = j.at("finish_action").get<std::string>();
+            if (fa == "HOVER") {
+                t.finish_action = FinishAction::HOVER;
+            } else if (fa == "RETURN") {
+                t.finish_action = FinishAction::RETURN;
+            } else if (fa == "LAND") {
+                t.finish_action = FinishAction::LAND;
+            } else {
+                throw std::invalid_argument("Unknown finish_action: " + fa);
+            }
+        }
+        _current_key = "local";
+        if (j.contains("local") && !j.at("local").is_null()) {
+            t.local = j.at("local").get<bool>();
+        }
+        _current_key = "skip_lifting";
+        if (j.contains("skip_lifting") && !j.at("skip_lifting").is_null()) {
+            t.skip_lifting = j.at("skip_lifting").get<bool>();
+        }
+        _current_key = "dwell_indices";
+        if (j.contains("dwell_indices") && !j.at("dwell_indices").is_null()) {
+            t.dwell_indices = j.at("dwell_indices").get<std::vector<int>>();
+        }
+    } catch (const nlohmann::json::exception& e) {
+        throw std::runtime_error(
+            std::string(
+                "Config Load Error: Struct [SetWaypointEvent], Field [") +
+            _current_key + "] - " + e.what());
+    }
+}
 
 //@JSON_ENABLE
 struct LandEvent : dk::AsyncEvent<EventResult> {
