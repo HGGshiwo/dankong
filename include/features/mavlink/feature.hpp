@@ -88,14 +88,17 @@ class MavlinkFeature {
                 double vel_enu_y = pos_vel.velocity.north_m_s;
                 double vel_enu_z = -pos_vel.velocity.down_m_s;
 
-                ctx.vel_enu.store(
-                    Eigen::Vector3d{vel_enu_x, vel_enu_y, vel_enu_z});
+                const Eigen::Vector3d vel_enu{vel_enu_x, vel_enu_y, vel_enu_z};
+                ctx.vel_enu.store(vel_enu);
 
-                Eigen::Vector3d vel_ned(pos_vel.velocity.north_m_s,
-                                        pos_vel.velocity.east_m_s,
-                                        pos_vel.velocity.down_m_s);
-                Eigen::Quaterniond current_q = ctx.orientation.load();
-                ctx.vel_body.store(current_q.conjugate() * vel_ned);
+                // 机体系 (FLU) 下的地速: 必须用同一坐标系配对
+                //   q_enu_flu (FLU->ENU) 配 vel_enu  =>  R^T * vel_enu = 机体
+                //   FLU 速度
+                // 切勿写成 q_enu_flu.conjugate() * vel_ned: ENU 四元数转 NED
+                // 向量 会得到一个"模长对、方向错"的值 (差值相当于绕 (1,1,0) 转
+                // 180°)。
+                const Eigen::Quaterniond q_enu_flu = ctx.orientation.load();
+                ctx.vel_body.store(q_enu_flu.conjugate() * vel_enu);
 
                 ctx.pose_history.push_pos(
                     ctx.engine->get_time_provider()->now(),

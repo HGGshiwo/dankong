@@ -1,6 +1,7 @@
 #pragma once
 #include <atomic>
 #include <memory>
+#include <optional>
 #include <string_view>
 
 #include "dk/adapters/can/can_client.hpp"
@@ -17,6 +18,10 @@ struct CarContext {
 
     DirtyVar<int> gear{0};  // 挡位 (0:P, 1:R, 2:N, 3:D)
     DirtyVar<FixedString64> gear_str{"UNKNOWN"};
+    // 挡位进入 P/N 的起点时刻 (引擎时基秒), R/D 挡时为 nullopt。
+    // 供 check_hover 去抖: P/N 持续超过 gear_pn_grace_sec 才判不可悬停,
+    // 过滤 VCU 反馈瞬时毛刺 (2026-12-09 实车 N/D 抖动导致任务误杀+状态振荡)
+    DirtyVar<std::optional<double>> gear_pn_since{std::nullopt};
 
     DirtyVar<double> speed{0.0};                    // 车速 km/h
     DirtyVar<double> angle{0.0};                    // 转向角度 °

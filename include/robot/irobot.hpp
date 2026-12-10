@@ -14,6 +14,9 @@ struct HoverArgs {
     std::optional<bool> arm = std::nullopt;
     std::optional<double> throttle = std::nullopt;
     std::optional<unsigned int> gear = std::nullopt;
+    // CAR 专用: 挡位已持续处于 P/N 的秒数; nullopt = 当前为 R/D 挡,
+    // 或尚无任何 0x201 反馈 (启动默认 P)。供 check_hover 去抖判定
+    std::optional<double> gear_pn_secs = std::nullopt;
     std::optional<double> rangefinder_alt = std::nullopt;
 };
 
@@ -55,6 +58,16 @@ class IRobot : public ITrackerRuntime {
 
     virtual bool cmd_vel(Eigen::Vector4d) = 0;
 
+    // CAR: 统一填充挡位 + P/N 持续时长 (check_hover 与 is_landed 共用,
+    // 防止两处语义发散)
+    template <typename T>
+    void fill_car_gear_args(T& ctx, HoverArgs& args) {
+        args.gear = ctx.gear.load();
+        if (auto since = ctx.gear_pn_since.load()) {
+            args.gear_pn_secs = ctx.engine->get_time_provider()->now() - *since;
+        }
+    }
+
     template <typename T>
     bool check_hover(T& ctx) {
         constexpr std::string_view robot_type = T::ROBOT_TYPE;
@@ -65,7 +78,7 @@ class IRobot : public ITrackerRuntime {
             args.arm = ctx.arm.load();
             args.throttle = ctx.throttle.load();
         } else if constexpr (robot_type == "CAR") {
-            args.gear = ctx.gear.load();
+            fill_car_gear_args(ctx, args);
         } else if constexpr (robot_type == "GO2") {
         } else {
             return false;
@@ -84,7 +97,7 @@ class IRobot : public ITrackerRuntime {
             args.throttle = ctx.throttle.load();
             args.rangefinder_alt = ctx.rangefinder_alt.load();
         } else if constexpr (robot_type == "CAR") {
-            args.gear = ctx.gear.load();
+            fill_car_gear_args(ctx, args);
         } else if constexpr (robot_type == "GO2") {
         } else {
             return false;

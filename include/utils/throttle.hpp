@@ -1,3 +1,4 @@
+#pragma once
 class Throttle {
    public:
     explicit Throttle(int interval) : interval_(interval), count_(0) {}

@@ -24,6 +24,20 @@ inline int16_t to_int16(double raw, double scale) {
     return (int16_t)(raw / scale);
 }
 
+// CAR 可悬停判定:
+//   R/D 挡 -> 可悬停;
+//   P/N 挡 -> 持续不足宽限期视为 VCU 反馈毛刺, 仍判可悬停;
+//             持续超过宽限期才判不可悬停 (=降落), 由看门狗回地面。
+//   pn_secs 为 nullopt (尚无 0x201 反馈, 启动默认 P) -> 保守判定: 不可悬停
+// 背景: 2026-12-09 实车 VCU 挡位反馈瞬时抖动, 单帧判定导致航点任务被
+// 看门狗误杀 + 地面/悬停状态 ~0.55s 周期振荡
+inline bool car_hover_ok(std::optional<unsigned int> gear,
+                         std::optional<double> pn_secs, double grace_sec) {
+    if (!gear || (*gear != 0 && *gear != 2)) return true;
+    if (!pn_secs) return false;
+    return *pn_secs < grace_sec;
+}
+
 class Car : public IRobot, public IThreadRunner {
    private:
     // 车辆物理参数常量 (需根据实际底盘尺寸修改)
@@ -217,9 +231,8 @@ class Car : public IRobot, public IThreadRunner {
     // 复用基类的 unsigned int state 重载，你可以将底层采集的(车速+挡位)打包成
     // state 传进来
     bool inner_check_hover(HoverArgs args) override {
-        // 这里只是示例，实际业务中可位操作提取：低8位是挡位，高16位是车速
-        // return (speed < 0.1 && gear == 2);
-        return args.gear.value() != 0 && args.gear.value() != 2;  // 不是P或者N
+        return car_hover_ok(args.gear, args.gear_pn_secs,
+                            GlobalConfig.GetConfig().gear_pn_grace_sec);
     }
 
     bool inner_is_landed(HoverArgs args) override {

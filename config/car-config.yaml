@@ -3,6 +3,7 @@ ui_config: car-ui.yaml
 can_name: vcan0
 is_omnidirectional: false
 wheelbase: 2.6
+gear_pn_grace_sec: 1.0
 
 # System Settings (Hidden from UI)
 server_port: 8000
