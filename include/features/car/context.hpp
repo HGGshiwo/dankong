@@ -23,8 +23,9 @@ struct CarContext {
     // 过滤 VCU 反馈瞬时毛刺 (2026-12-09 实车 N/D 抖动导致任务误杀+状态振荡)
     DirtyVar<std::optional<double>> gear_pn_since{std::nullopt};
 
-    DirtyVar<double> speed{0.0};                    // 车速 km/h
-    DirtyVar<double> angle{0.0};                    // 转向角度 °
+    DirtyVar<double> speed{0.0};       // 车速 km/h
+    DirtyVar<double> angle{0.0};       // 转向角度 °
+    DirtyVar<int> drive_mode_raw{-1};  // 0:手动 1:程序 2:遥控 -1:未知
     DirtyVar<FixedString64> drive_mode{"UNKNOWN"};  // 驾驶模式
     DirtyVar<bool> estop_status{false};  // 急停状态反馈 (0:未触发)
     DirtyVar<FixedString64> car_state{"UNKNOW"};  // 车辆启动/关机

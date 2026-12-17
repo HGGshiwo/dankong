@@ -8,6 +8,6 @@ struct CarConfig {
     dk::Param<double> max_speed_kmh =
         INIT_PARAM("max_speed_kmh", 3.6, "最大速度(Km/h)");
     dk::Param<double> gear_pn_grace_sec =
-        INIT_PARAM("gear_pn_grace_sec", 1.0,
+        INIT_PARAM("gear_pn_grace_sec", 2.0,
                    "挡位P/N持续多久才判定不可悬停(降落), 过滤VCU反馈瞬时毛刺");
 };

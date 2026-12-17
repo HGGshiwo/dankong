@@ -17,6 +17,8 @@ struct HoverArgs {
     // CAR 专用: 挡位已持续处于 P/N 的秒数; nullopt = 当前为 R/D 挡,
     // 或尚无任何 0x201 反馈 (启动默认 P)。供 check_hover 去抖判定
     std::optional<double> gear_pn_secs = std::nullopt;
+    // CAR 专用: 0=手动控制, 1=程序控制, 2=遥控器控制; nullopt = 不校验驾驶模式
+    std::optional<int> drive_mode = std::nullopt;
     std::optional<double> rangefinder_alt = std::nullopt;
 };
 
@@ -65,6 +67,10 @@ class IRobot : public ITrackerRuntime {
         args.gear = ctx.gear.load();
         if (auto since = ctx.gear_pn_since.load()) {
             args.gear_pn_secs = ctx.engine->get_time_provider()->now() - *since;
+        }
+        int dm = ctx.drive_mode_raw.load();
+        if (dm >= 0) {
+            args.drive_mode = dm;
         }
     }
 

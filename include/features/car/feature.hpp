@@ -120,9 +120,15 @@ struct CarFeature {
                 ctx.gear_str.store(gear_to_str(unpacked_data.gear));
                 ctx.speed.store(unpacked_data.car_speed * 0.1);
                 ctx.angle.store(unpacked_data.angle);
+                ctx.drive_mode_raw.store(unpacked_data.drive_mode);
                 ctx.drive_mode.store(
                     drive_mode_to_str(unpacked_data.drive_mode));
                 ctx.estop_status.store(unpacked_data.epo_sts != 0);
+                if (ctx.robot) {
+                    auto car = std::static_pointer_cast<Car>(ctx.robot);
+                    car->sync_feedback(unpacked_data.drive_mode,
+                                       unpacked_data.gear);
+                }
 
                 if (log->last_gear != unpacked_data.gear ||
                     log->last_drive_mode != unpacked_data.drive_mode ||

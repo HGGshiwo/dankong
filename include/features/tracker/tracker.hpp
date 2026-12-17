@@ -678,7 +678,7 @@ class ThreadedTracker : public ITracker, public IThreadRunner {
 
             if (dist_to_target < config_.pos_tolerance_m.get()) {
                 // --- 1. 已到达目标点位置，平滑停车 ---
-                cmd.x() = ff_vel_body.x();
+                cmd.x() = std::max(0.0, ff_vel_body.x());
                 cmd.w() = 0.0;
                 is_pivoting_ = false;  // 到达终点，重置状态
 
@@ -756,12 +756,10 @@ class ThreadedTracker : public ITracker, public IThreadRunner {
                     // 纯追踪计算角速度
                     double target_w = (2.0 * target_v * std::sin(alpha)) / Ld;
 
-                    cmd.x() = target_v;
+                    cmd.x() = std::max(0.0, target_v + ff_vel_body.x());
                     cmd.w() = std::clamp(target_w, -limit_fb_vel_yaw,
                                          limit_fb_vel_yaw);
                 }
-
-                cmd.x() += ff_vel_body.x();
             }
 
             cmd.y() = 0.0;

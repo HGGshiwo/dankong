@@ -25,14 +25,18 @@ inline int16_t to_int16(double raw, double scale) {
 }
 
 // CAR 可悬停判定:
-//   R/D 挡 -> 可悬停;
-//   P/N 挡 -> 持续不足宽限期视为 VCU 反馈毛刺, 仍判可悬停;
-//             持续超过宽限期才判不可悬停 (=降落), 由看门狗回地面。
+//   非程序控制 (手动=0 / 遥控器=2) -> 不可悬停, 立即切入/保持 GroundState;
+//   程序控制下:
+//     R/D 挡 -> 可悬停;
+//     P/N 挡 -> 持续不足宽限期视为 VCU 反馈毛刺/换挡过渡, 仍判可悬停;
+//               持续超过宽限期才判不可悬停 (=降落), 由看门狗回地面。
 //   pn_secs 为 nullopt (尚无 0x201 反馈, 启动默认 P) -> 保守判定: 不可悬停
 // 背景: 2026-12-09 实车 VCU 挡位反馈瞬时抖动, 单帧判定导致航点任务被
 // 看门狗误杀 + 地面/悬停状态 ~0.55s 周期振荡
 inline bool car_hover_ok(std::optional<unsigned int> gear,
-                         std::optional<double> pn_secs, double grace_sec) {
+                         std::optional<double> pn_secs, double grace_sec,
+                         std::optional<int> drive_mode = std::nullopt) {
+    if (drive_mode && *drive_mode != 1) return false;
     if (!gear || (*gear != 0 && *gear != 2)) return true;
     if (!pn_secs) return false;
     return *pn_secs < grace_sec;
@@ -48,6 +52,9 @@ class Car : public IRobot, public IThreadRunner {
     std::shared_ptr<CanClient> can_client_;
     Throttle t_{50};
     struct ipc_vcu_zrd_ipc_210_t cmd_210_;
+    bool in_program_mode_ = true;  // 默认放行(兼容无 0x201 反馈的单测), 收到
+                                   // 0x201 后以实际 drive_mode 为准
+    bool has_feedback_ = false;
     std::mutex cmd_mutex_;
 
    public:
@@ -131,6 +138,11 @@ class Car : public IRobot, public IThreadRunner {
         double yaw_rate = vel[3];
 
         std::lock_guard<std::mutex> lock(cmd_mutex_);
+        // 非程序控制 (手动/遥控器接管) 期间不覆盖 sync_feedback
+        // 同步的挡位与零速
+        if (!in_program_mode_) {
+            return false;
+        }
         HoverArgs args;
         args.gear = cmd_210_.target_gear;
         if (!inner_check_hover(args)) {
@@ -224,6 +236,27 @@ class Car : public IRobot, public IThreadRunner {
         cmd_210_.domain_ctrl_epo = estop ? 1 : 0;
     }
 
+    // 根据 0x201 反馈同步驾驶模式与挡位:
+    // - 非程序控制 (手动=0 / 遥控器=2) 期间: 将下发 target_gear
+    // 同步为当前实际挡位,
+    //   并清零速度/转角/刹车, 避免切回程序控制瞬间因旧 target_gear 被踢入 N
+    //   挡或蹿车
+    // - 首次收到 0x201 且已处于程序控制时: 同步初始挡位, 避免开机默认 P 挡锁死
+    // cmd_vel
+    void sync_feedback(int drive_mode, uint8_t gear) {
+        std::lock_guard<std::mutex> lock(cmd_mutex_);
+        in_program_mode_ = (drive_mode == 1);
+        if (!in_program_mode_ || !has_feedback_) {
+            cmd_210_.ipc_en = 1;
+            cmd_210_.brake_en = 0;
+            cmd_210_.target_gear = gear;
+            cmd_210_.target_speed = 0;
+            cmd_210_.target_angle = 0;
+            cmd_210_.steering_mode = 0;
+        }
+        has_feedback_ = true;
+    }
+
     // --- 状态检查 ---
     bool is_prearm_enable() override { return false; }
     bool is_alt_enable() override { return false; }  // 车不需要气压计高度
@@ -232,7 +265,8 @@ class Car : public IRobot, public IThreadRunner {
     // state 传进来
     bool inner_check_hover(HoverArgs args) override {
         return car_hover_ok(args.gear, args.gear_pn_secs,
-                            GlobalConfig.GetConfig().gear_pn_grace_sec);
+                            GlobalConfig.GetConfig().gear_pn_grace_sec,
+                            args.drive_mode);
     }
 
     bool inner_is_landed(HoverArgs args) override {

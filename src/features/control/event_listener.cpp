@@ -51,15 +51,17 @@ static void log_tracker_status(C& ctx) {
         if (ctx.tracker) {
             auto info = ctx.tracker->get_status_info();
             spdlog::info(
-                "[Tracker] mode={} wp={}/{} target=({:.2f}, {:.2f}, {:.2f}) "
-                "期望v=({:.2f}, {:.2f}, {:.2f})|{:.2f} "
-                "cmd=({:.2f}, {:.2f}, {:.2f})|{:.2f} "
+                "[Tracker] mode={} wp={}/{} "
+                "target=({:.2f}, {:.2f}, {:.2f}, yaw={:.3f}) "
+                "期望v=({:.2f}, {:.2f}, {:.2f}, yawr={:.2f})|{:.2f} "
+                "cmd=({:.2f}, {:.2f}, {:.2f}, yawr={:.2f})|{:.2f} "
                 "限速eff={:.2f}/{:.2f}(max {:.2f}) 来源=[{}]",
                 info.mode, info.wp_idx, info.wp_total, info.target_pose.x(),
-                info.target_pose.y(), info.target_pose.z(), info.target_vel.x(),
-                info.target_vel.y(), info.target_vel.z(),
+                info.target_pose.y(), info.target_pose.z(),
+                info.target_pose.w(), info.target_vel.x(), info.target_vel.y(),
+                info.target_vel.z(), info.target_vel.w(),
                 info.target_vel.template head<3>().norm(), info.cmd_vel.x(),
-                info.cmd_vel.y(), info.cmd_vel.z(),
+                info.cmd_vel.y(), info.cmd_vel.z(), info.cmd_vel.w(),
                 info.cmd_vel.template head<3>().norm(), info.eff_xy, info.eff_z,
                 info.max_vel_xy, info.sources);
         }
@@ -80,9 +82,9 @@ void ControlEventListener::log_telemetry(RobotContext& ctx) {
     double rf = rangefinder_or_nan(ctx);
     spdlog::info(
         "[遥测] mode={} pos_enu=({:.2f}, {:.2f}, {:.2f}) lon_lat_alt=({:.7f}, "
-        "{:.7f}, {:.2f}) rangefinder={:.2f}",
+        "{:.7f}, {:.2f}) rangefinder={:.2f} yaw={:.3f}",
         std::string(mode.mode_str), enu.x(), enu.y(), enu.z(), lon_lat_alt.x(),
-        lon_lat_alt.y(), lon_lat_alt.z(), rf);
+        lon_lat_alt.y(), lon_lat_alt.z(), rf, ctx.yaw_enu.load());
     log_tracker_status(ctx);
 }
 

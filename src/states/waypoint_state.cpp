@@ -174,6 +174,8 @@ StateAction WaypointState::LiftingState::on_enter(RobotContext& ctx) {
     target_yaw_ = diff.head<2>().norm() < CLOSE_THRESH
                       ? ctx.yaw_enu.load()
                       : state_utils::get_heading(diff.x(), diff.y());
+    spdlog::info("[Lifting] 进入 wp_idx={} target_yaw={:.3f} cur_yaw={:.3f}",
+                 parent()->wp_idx_, target_yaw_, ctx.yaw_enu.load());
     return StateAction::unhandled();
 }
 
@@ -181,16 +183,23 @@ StateAction WaypointState::LiftingState::on_tick(double dt, RobotContext& ctx) {
     // 达到目标的高度和航向退出
     double yaw_diff = state_utils::get_yaw_diff(target_yaw_, ctx.yaw_enu);
     double alt_diff = fabs(target_alt_ - ctx.pos_enu.load().z());
+    double now = ctx.engine->get_time_provider()->now();
 
     if (yaw_diff < YAW_TOLERANCE &&
         (!ctx.robot->is_alt_enable() || alt_diff < ALT_TOLERANCE)) {
         ctx.tracker->send_vel_cmd(Eigen::Vector3d::Zero(), std::nullopt,
                                   std::nullopt, CmdFrame::ENU);
+        spdlog::info(
+            "[Lifting] 收敛退出 wp_idx={} yaw_diff={:.3f} 耗时={:.1f}s",
+            parent()->wp_idx_, yaw_diff, now - start_time_);
         return step<WaypointState::ExcuteState>();
     }
 
-    double now = ctx.engine->get_time_provider()->now();
     if (checker_->is_stall({ctx.yaw_enu, ctx.pos_enu.load().z()}, now)) {
+        spdlog::warn(
+            "[Lifting] stall兜底退出 wp_idx={} yaw_diff={:.3f} 耗时={:.1f}s "
+            "(旋转/爬升无进展, 未经航向容差放行)",
+            parent()->wp_idx_, yaw_diff, now - start_time_);
         return step<WaypointState::ExcuteState>();
     }
 
