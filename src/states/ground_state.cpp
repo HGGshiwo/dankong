@@ -1,11 +1,20 @@
 #include "states/ground_state.hpp"
 
+#include "features/algo/events.hpp"
 #include "robot_context.hpp"
 #include "states/hover_state.hpp"
 #include "states/state_utils.hpp"
 #include "states/takeoff_state.hpp"
 
 StateAction GroundState::on_enter(RobotContext& ctx) {
+    // 落地兜底关闭录制: 看门狗可能从执行航点等非 LandState 直接切到地面,
+    // 不会经过 LandState::on_exit, 漏掉 StopRecordEvent
+#ifdef USE_ROS
+    if (ctx.recording.load()) {
+        ctx.engine->dispatch(StopRecordEvent{});
+    }
+#endif
+
     // 降落结束 (或重启回到地面): 任务返航点已消费/作废, 清理
     ctx.mission_home_enu.store(std::nullopt);
 

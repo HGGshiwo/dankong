@@ -252,8 +252,15 @@ StateAction WaypointState::ExcuteState::on_enter(RobotContext& ctx) {
     }
     ctx.tracker->send_pos_cmd(path);
 
-    if (parent()->node_event_list_.has_value()) {
-        auto events = parent()->node_event_list_.value().at(parent()->wp_idx_);
+    return StateAction::unhandled();
+}
+
+StateAction WaypointState::ExcuteState::on_arrive(RobotContext& ctx) {
+    // 到达当前点后执行该航点对应的事件
+    if (parent()->node_event_list_.has_value() &&
+        parent()->wp_idx_ < (int)parent()->node_event_list_->size()) {
+        const auto& events =
+            parent()->node_event_list_.value().at(parent()->wp_idx_);
         spdlog::info("[WaypointEvent] run event for wp_idx: {}: {}",
                      parent()->wp_idx_, events.dump());
         if (!events.is_null()) {
@@ -266,10 +273,6 @@ StateAction WaypointState::ExcuteState::on_enter(RobotContext& ctx) {
                      parent()->wp_idx_);
     }
 
-    return StateAction::unhandled();
-}
-
-StateAction WaypointState::ExcuteState::on_arrive(RobotContext& ctx) {
     parent()->wp_idx_ += 1;
     ctx.wp_idx.store(parent()->wp_idx_);
     ctx.engine->dispatch(TaskProgressEvent{
@@ -342,6 +345,11 @@ void WaypointState::ExcuteState::run_wp_event(RobotContext& ctx,
           [](RobotContext& c, const nlohmann::json& j) {
               EnableDetectEvent e;
               e.type = "smoke";
+              c.engine->dispatch(e);
+          }},
+         {"smoke:off",
+          [](RobotContext& c, const nlohmann::json& j) {
+              DisableDetectEvent e;
               c.engine->dispatch(e);
           }},
          {"gimbal:", [](RobotContext& c, const nlohmann::json& j) {

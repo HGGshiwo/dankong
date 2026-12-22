@@ -3,6 +3,7 @@
 #include <tuple>
 
 #include "core/global_config.hpp"
+#include "features/algo/events.hpp"
 #include "features/tracker/tracker.hpp"
 #include "state_common.hpp"
 #include "states/arm_state.hpp"
@@ -38,6 +39,12 @@ class FollowState : public dk::BaseState<RobotContext, FollowState<ParentState>,
 
     StateAction on_enter(RobotContext& ctx) override {
         return StateAction::unhandled();
+    }
+
+    // 退出跟随 (正常 /stop_follow 或其它状态切换) 时自动关闭检测:
+    // 关闭 YOLO 开关、停止目标发送、清空 detect_type 并恢复巡航限速
+    void on_exit(RobotContext& ctx) override {
+        ctx.engine->dispatch(DisableDetectEvent{});
     }
 
     StateAction on_tick(double dt, RobotContext& ctx);

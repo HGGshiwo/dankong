@@ -40,7 +40,7 @@ void AlgoEventListener::on_event(const EnableDetectEvent& event,
         if (it == target_it)
             nh_.setParam(it->second, true);
         else
-            nh_.setParam(it->first, false);
+            nh_.setParam(it->second, false);
     }
     nh_.setParam(
         "/UAV0/perception/object_location/object_location_node/enable_send",
@@ -70,10 +70,27 @@ void AlgoEventListener::on_event(const DisableDetectEvent& event,
     nh_.setParam(
         "/UAV0/perception/object_location/object_location_node/enable_send",
         false);
-    ctx.detect_type.store("Disabled");
+    // 用空串表示未开启检测, 与前端 state_bool 的真假判断一致
+    ctx.detect_type.store("");
     if (ctx.speed_limit_token) {
         ctx.speed_limit_token.reset();
         spdlog::info("[Algo] detect disabled, waypoint cruise speed restored");
+    }
+
+    // 关闭检测时若正在跟随, 同步退出跟随 (与 /stop_follow 行为一致)
+    if (ctx.engine->is_active_state<FollowState>()) {
+        ctx.stop_follow_stamp.store(ctx.engine->get_time_provider()->now());
+        if (ctx.engine->is_active_state<HoverState>()) {
+            ctx.engine->step<HoverState>();
+        } else if (ctx.engine->is_active_state<WaypointState>()) {
+            ctx.engine->step<WaypointState::LiftingState>();
+        } else {
+            spdlog::warn("unknow state: {}, switch to hover",
+                         ctx.engine->get_state_name());
+            ctx.engine->step<HoverState>();
+        }
+        spdlog::info(
+            "[Algo] detect disabled while following, exited FollowState");
     }
     event.resolve({"success", "OK"});
 }
@@ -81,9 +98,6 @@ void AlgoEventListener::on_event(const DisableDetectEvent& event,
 void AlgoEventListener::on_event(const GetDetectEvent& event,
                                  RobotContext& ctx) {
     auto detect_type = ctx.detect_type.load();
-    if (detect_type == "Disabled") {
-        detect_type = "";
-    }
     event.resolve({"success", detect_type});
 }
 
@@ -103,6 +117,11 @@ void AlgoEventListener::on_event(const StartRecordEvent& event,
 
 void AlgoEventListener::on_event(const StopRecordEvent& event,
                                  RobotContext& ctx) {
+    // 幂等: 未在录制时直接成功, 避免 Landing->Ground 等多处兜底重复派发报错
+    if (!ctx.recording.load()) {
+        event.resolve({"success", "OK"});
+        return;
+    }
     auto err = recorder_->stop();
     if (err.empty()) {
         ctx.recording.store(false);
