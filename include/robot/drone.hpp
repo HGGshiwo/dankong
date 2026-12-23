@@ -20,8 +20,19 @@ class Drone : public IRobot {
     }
 
     bool inner_check_hover(HoverArgs args) override {
-        return args.arm.value() &&
-               args.throttle.value() > GlobalConfig.GetConfig().throttle_thresh;
+        if (!args.arm.value_or(false)) return false;
+        if (args.throttle.value_or(-1.0) >
+            GlobalConfig.GetConfig().throttle_thresh) {
+            return true;
+        }
+        // 空中收油门刹停时 throttle 可能瞬时跌破阈值，结合高度防误判落地：
+        // 有测距仪(>=0)时以测距仪为准(无气压漂移)，无测距仪(<0, 如SITL)回退到
+        // rel_alt
+        double rf = args.rangefinder_alt.value_or(-1.0);
+        if (rf >= 0.0) {
+            return rf >= 0.5;
+        }
+        return args.rel_alt.value_or(0.0) >= 0.5;
     }
 
     bool cmd_vel(Eigen::Vector4d vel) override {

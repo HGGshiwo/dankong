@@ -91,5 +91,6 @@ class ControlEventListener
     }
 
    private:
-    double last_telemetry_log_{0.0};  // 0.5Hz 遥测日志节流
+    double last_telemetry_log_{0.0};            // 0.5Hz 遥测日志节流
+    std::optional<double> lost_hover_since_{};  // 空中看门狗去抖起始时间戳
 };

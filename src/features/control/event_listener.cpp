@@ -97,8 +97,18 @@ void ControlEventListener::on_tick(double dt, RobotContext& ctx) {
                      ctx.engine->is_active_state<ArmState>() ||
                      ctx.engine->is_active_state<LandState>();
     if (!on_ground && !ctx.robot->check_hover(ctx)) {
-        spdlog::info("[Contrl] 切换到GroundState");
-        ctx.engine->template step<GroundState>();
+        double now = ctx.engine->get_time_provider()->now();
+        if (!lost_hover_since_.has_value()) {
+            lost_hover_since_ = now;
+        } else if (now - *lost_hover_since_ >= 0.5) {
+            spdlog::info(
+                "[Contrl] 持续 {:.2f}s 不满足悬停条件, 切换到GroundState",
+                now - *lost_hover_since_);
+            lost_hover_since_.reset();
+            ctx.engine->template step<GroundState>();
+        }
+    } else {
+        lost_hover_since_.reset();
     }
 }
 

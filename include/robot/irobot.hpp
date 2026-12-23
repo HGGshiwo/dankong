@@ -20,6 +20,7 @@ struct HoverArgs {
     // CAR 专用: 0=手动控制, 1=程序控制, 2=遥控器控制; nullopt = 不校验驾驶模式
     std::optional<int> drive_mode = std::nullopt;
     std::optional<double> rangefinder_alt = std::nullopt;
+    std::optional<double> rel_alt = std::nullopt;
 };
 
 struct StateFlags {
@@ -88,6 +89,8 @@ class IRobot : public ITrackerRuntime {
         } else if constexpr (robot_type == "DRONE") {
             args.arm = ctx.arm.load();
             args.throttle = ctx.throttle.load();
+            args.rangefinder_alt = ctx.rangefinder_alt.load();
+            args.rel_alt = ctx.lon_lat_alt.load().z();
         } else if constexpr (robot_type == "CAR") {
             fill_car_gear_args(ctx, args);
         } else if constexpr (robot_type == "GO2") {
