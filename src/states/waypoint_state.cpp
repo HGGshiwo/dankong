@@ -317,6 +317,22 @@ void WaypointState::ExcuteState::run_wp_event(RobotContext& ctx,
         std::function<void(RobotContext&, const nlohmann::json&)>;
 
     // 静态注册表，只在第一次调用时初始化，开销极小
+    static const EventHandler gimbal_handler = [](RobotContext& c,
+                                                  const nlohmann::json& j) {
+        double angle_d = std::nanf("");
+        std::string angle = j.value("eventParam", "25");
+        try {
+            angle_d = std::stof(angle);
+        } catch (const std::exception& e) {
+            spdlog::error("run event error, event={} error={}", j.dump(),
+                          e.what());
+            return;
+        }
+        SetGimbalEvent e;
+        e.angle = angle_d;
+        e.mode = "body";
+        c.engine->dispatch(e);
+    };
     static const std::unordered_map<std::string, EventHandler> event_handlers =
         {{"video:on",
           [](RobotContext& c, const nlohmann::json& j) {
@@ -352,21 +368,8 @@ void WaypointState::ExcuteState::run_wp_event(RobotContext& ctx,
               DisableDetectEvent e;
               c.engine->dispatch(e);
           }},
-         {"gimbal:", [](RobotContext& c, const nlohmann::json& j) {
-              double angle_d = std::nanf("");
-              std::string angle = j.value("eventParam", "25");
-              try {
-                  angle_d = std::stof(angle);
-              } catch (const std::exception& e) {
-                  spdlog::error("run event error, event={} error={}", j.dump(),
-                                e.what());
-                  return;
-              }
-              SetGimbalEvent e;
-              e.angle = angle_d;
-              e.mode = "body";
-              c.engine->dispatch(e);
-          }}};
+         {"gimbal:", gimbal_handler},
+         {"gimbal:on", gimbal_handler}};
     // 使用 value() 提供默认值，防止 JSON 缺少字段导致抛出异常
     std::string event_type = j.value("eventType", "");
     std::string status = j.value("eventStatus", "");

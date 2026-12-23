@@ -195,6 +195,11 @@ void AlgoEventListener::on_event(const SetExposureEvent& event,
 }
 
 void AlgoEventListener::on_event(const DetectEvent& event, RobotContext& ctx) {
+    // score < 0 表示无有效目标 (如 object_location 未使能/丢目标时发的空包),
+    // 不允许触发新进入跟随模式 (已处于 FollowState 时由状态自身处理)
+    if (event.score < 0) {
+        return;
+    }
     // 冷却时间可用环境变量 DK_FOLLOW_COOL_TIME 覆盖 (SITL 测试用), 默认100s
     static const double FOLLOW_COOL_TIME = [] {
         if (const char* s = std::getenv("DK_FOLLOW_COOL_TIME")) {
