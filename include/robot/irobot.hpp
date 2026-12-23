@@ -54,6 +54,11 @@ class IRobot : public ITrackerRuntime {
 
     virtual bool is_alt_enable() = 0;
 
+    // 是否需要在起飞/航点/指点/悬停/跟随等控制指令前先切入 GUIDED 模式
+    // 默认 false (Dog/Car/Go2 运动控制不依赖飞控 GUIDED 模式), 仅 Drone 返回
+    // true
+    virtual bool needs_guided_mode() const { return false; }
+
     virtual bool loiter() = 0;
 
     virtual bool takeoff(double alt) = 0;

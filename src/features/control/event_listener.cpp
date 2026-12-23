@@ -105,11 +105,19 @@ void ControlEventListener::on_tick(double dt, RobotContext& ctx) {
 void ControlEventListener::on_event(const SetPosVelEvent& event,
                                     RobotContext& ctx) {
     if (ctx.engine->is_active_state<PosVelState>()) {
+        if (!state_utils::ensure_guided(ctx)) {
+            event.reject("切换 GUIDED 模式失败!");
+            return;
+        }
         //  不重复进入PosVelState，由自己handle
         event.resolve({"success", "OK"});
         return;
     }
     if (ctx.engine->is_active_state<WaypointState>()) {
+        if (!state_utils::ensure_guided(ctx)) {
+            event.reject("切换 GUIDED 模式失败!");
+            return;
+        }
         // follow 式注入: 不 clear plan、不覆盖 fallback, 航线任务自己的
         // 收尾 (悬停/降落) 原样保留, 否则任务完成后会误触发残留 fallback
         // (LiftingState 在 wp_idx_ 越界处重入)。
@@ -121,6 +129,10 @@ void ControlEventListener::on_event(const SetPosVelEvent& event,
         event.resolve({"success", "OK"});
         return;
     } else if (ctx.engine->is_active_state<HoverState>()) {
+        if (!state_utils::ensure_guided(ctx)) {
+            event.reject("切换 GUIDED 模式失败!");
+            return;
+        }
         ctx.engine->plan()
             .push_back<PosVelState<HoverState>::MoveState>(std::tuple(event),
                                                            std::tuple<>())
@@ -193,6 +205,10 @@ void ControlEventListener::on_event(const TakeoffEvent& event,
                                     RobotContext& ctx) {
     if (ctx.engine->is_active_state<InitState>()) {
         event.reject("初始状态无法起飞!");
+        return;
+    }
+    if (!state_utils::ensure_guided(ctx)) {
+        event.reject("切换 GUIDED 模式失败!");
         return;
     }
     // 除 InitState 外均允许 (重入) 起飞: reenter_all 强制完全重入,
@@ -309,6 +325,10 @@ void ControlEventListener::on_event(const SetWaypointEvent& event,
 
     // 6. 状态流转 (on_enter 已不可能失败, resolve 在此之后调用是安全的)
     if (is_ground) {
+        if (!state_utils::ensure_guided(ctx)) {
+            event.reject("切换 GUIDED 模式失败!");
+            return;
+        }
         auto finish_action = event.finish_action;
         bool do_pland = event.do_pland;
 
@@ -330,6 +350,10 @@ void ControlEventListener::on_event(const SetWaypointEvent& event,
             // 空中原地降落（无航点）：直接进入 LandState
             ctx.engine->step<LandState>(std::tuple(event.do_pland));
         } else {
+            if (!state_utils::ensure_guided(ctx)) {
+                event.reject("切换 GUIDED 模式失败!");
+                return;
+            }
             // 空中任务/返航: 必须强制重建 WaypointState (reenter_all),
             // 否则 builder 按状态名复用活跃的 WaypointState 节点 (try_reuse),
             // 构造函数不重跑, /return 自带的航点被旧 wp_list_ 覆盖丢弃,

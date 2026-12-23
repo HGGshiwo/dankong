@@ -17,6 +17,7 @@
 #include "robot_context.hpp"
 #include "spdlog/spdlog.h"
 #include "states/hover_state.hpp"
+#include "states/state_utils.hpp"
 #include "utils/logger/fglog.hpp"
 
 // 和控制相关的事件监听器
@@ -78,8 +79,13 @@ class ControlEventListener
 
     void on_event(const LoiterEvent& event, RobotContext& ctx) {
         if (ctx.robot->check_hover(ctx)) {
+            if (!state_utils::ensure_guided(ctx)) {
+                event.reject("切换 GUIDED 模式失败!");
+                return;
+            }
             ctx.engine->step<HoverState>();
             event.resolve({"success", "OK"});
+            return;
         }
         event.resolve({"success", "在地面时无法调用悬停!"});
     }

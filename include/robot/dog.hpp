@@ -1,4 +1,5 @@
 #pragma once
+#include <atomic>
 #include <bitset>
 #include <memory>
 #include <optional>
@@ -19,6 +20,11 @@ class Dog : public IRobot {
     std::bitset<24> hover_state_;
     RobotContext& ctx_;
     Eigen::Vector4d cmd_vel_ = Eigen::Vector4d::Zero();
+    std::atomic<bool> landing_pending_{false};
+
+    bool is_hover_state(unsigned int st) const {
+        return st < hover_state_.size() && hover_state_.test(st);
+    }
 
    public:
     Dog(std::shared_ptr<IMavlink> mavlink, std::string udp_host, uint port,
@@ -43,7 +49,8 @@ class Dog : public IRobot {
     };
 
     bool inner_check_hover(HoverArgs args) override {
-        return hover_state_.test(args.dog_state.value());
+        if (!args.dog_state.has_value()) return false;
+        return is_hover_state(args.dog_state.value());
     }
 
     bool inner_is_landed(HoverArgs args) override {
@@ -60,10 +67,15 @@ class Dog : public IRobot {
     bool is_alt_enable() override { return false; }
 
     bool land() override {
-        // 只有站立时才能降落；已趴下则短接，不发指令
+        // 只有站立/运动态才能降落；已趴下、正在趴下、急停/摔倒或未知状态均短接不发指令
         uint8_t st = ctx_.dog_state.load();
-        if (st == 0 || st == 5) {  // 0趴下 5正在趴下
-            spdlog::info("[Dog] land skipped, already prone (state={})", st);
+        if (!is_hover_state(st)) {
+            spdlog::info("[Dog] land skipped, not standing (state={})", st);
+            return true;
+        }
+        // 防止重复调用注册多个延时回调导致连续发两次 TOGGLE_STAND_DOWN
+        if (landing_pending_.exchange(true)) {
+            spdlog::info("[Dog] land already pending, skip duplicate trigger");
             return true;
         }
         // 必须要减速到0之后才触发降落
@@ -77,11 +89,22 @@ class Dog : public IRobot {
             interval, times,
             [udp_client = ctx_.udp_client, this, times,
              min_times](int idx) -> bool {
+                // 等待期间若狗已进入非站立态（如已被遥控器趴下/急停），取消本次降落
+                uint8_t cur_st = ctx_.dog_state.load();
+                if (!is_hover_state(cur_st)) {
+                    spdlog::info(
+                        "[Dog] land cancelled, already non-standing (state={})",
+                        cur_st);
+                    landing_pending_.store(false);
+                    return false;
+                }
                 // 如果超时了，还是调用一次
-                if (!cmd_vel_.isZero() && idx != times - 1 || idx <= min_times)
+                if ((!cmd_vel_.isZero() && idx != times - 1) ||
+                    idx <= min_times)
                     return true;
                 auto data = pack_cmd(CommandType::TOGGLE_STAND_DOWN);
                 udp_client->send(data);
+                landing_pending_.store(false);
                 spdlog::info("[Dog] land done!");
                 return false;
             });
@@ -96,13 +119,18 @@ class Dog : public IRobot {
     }
 
     bool takeoff(double alt) override {
-        // 只有趴下时才能起飞；已站立则短接，不发指令
+        // 只有趴下 (0) 时才能起飞；已处于起立/站立/踏步/L模式则短接，不发指令
         // （TOGGLE_STAND_DOWN 是切换型指令，站立时发送会导致趴下）
         uint8_t st = ctx_.dog_state.load();
-        if (st == 2 || st == 3) {  // 2初始站立 3力控站立
-            spdlog::info("[Dog] takeoff skipped, already standing (state={})",
-                         st);
+        if (is_hover_state(st)) {
+            spdlog::info(
+                "[Dog] takeoff skipped, already standing/rising (state={})",
+                st);
             return true;
+        }
+        if (st != 0) {  // 5正在趴下 / 6软急停摔倒 / 0xFF未知状态
+            spdlog::warn("[Dog] takeoff rejected in state={}", st);
+            return false;
         }
         auto data = pack_cmd(CommandType::TOGGLE_STAND_DOWN);
         ctx_.udp_client->send(data);

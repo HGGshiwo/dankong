@@ -48,6 +48,8 @@ class Drone : public IRobot {
 
     bool is_alt_enable() override { return true; }
 
+    bool needs_guided_mode() const override { return true; }
+
     bool land() override {
         return mavlink_->set_mode(mavsdk::Telemetry::FlightMode::Land);
     }

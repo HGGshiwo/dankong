@@ -215,9 +215,15 @@ void AlgoEventListener::on_event(const DetectEvent& event, RobotContext& ctx) {
         return;  // 已经在跟随，则不进行捕获，注意跟随中可能仍然在Hover
     }
     if (ctx.engine->template is_active_state<HoverState>()) {
+        if (!state_utils::ensure_guided(ctx)) {
+            return;
+        }
         ctx.engine->template step<FollowState<HoverState>>(
             std::forward_as_tuple(event, ctx));
     } else if (ctx.engine->template is_active_state<WaypointState>()) {
+        if (!state_utils::ensure_guided(ctx)) {
+            return;
+        }
         ctx.engine->template step<FollowState<WaypointState>>(
             std::forward_as_tuple(event, ctx));
     }

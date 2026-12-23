@@ -59,7 +59,7 @@ class DogFeature {
                 auto it = state_map.find(payload->basic_state);
                 if (it == state_map.end()) {
                     ctx.dog_state_name.store("未知状态");
-                    ctx.dog_state = -1;
+                    ctx.dog_state = 0xFF;
                 } else {
                     ctx.dog_state_name.store(it->second);
                     ctx.dog_state = it->first;

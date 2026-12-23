@@ -54,6 +54,25 @@ bool check_sensor_health(uint32_t sensor_health);
 
 bool is_prearm_msg(const std::string& text);
 
+// 执行起飞/航点/指点/悬停/跟随等控制指令前，确保需要飞控 GUIDED 模式的机型
+// (如 Drone) 已切入 GUIDED；若已处于 GUIDED 则无开销跳过
+template <typename ContextType>
+inline bool ensure_guided(ContextType& ctx) {
+    if (!ctx.robot->needs_guided_mode()) return true;
+    auto cur_mode = ctx.mode.load();
+    if (cur_mode.mode_raw == mavsdk::Telemetry::FlightMode::Offboard ||
+        cur_mode.mode_raw == mavsdk::Telemetry::FlightMode::Takeoff) {
+        return true;
+    }
+    spdlog::info("[Control] 当前模式 {}, 先切换为 GUIDED",
+                 std::string(cur_mode.mode_str));
+    if (!ctx.robot->set_mode(mavsdk::Telemetry::FlightMode::Offboard)) {
+        spdlog::error("[Control] 切换 GUIDED 模式失败!");
+        return false;
+    }
+    return true;
+}
+
 // 对double数组进行检查，是否所有值都被卡住
 template <int N>
 class StallChecker {
